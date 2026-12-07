@@ -1,7 +1,8 @@
 #!/bin/sh
 # Build every target in srm/targets and attach the packages to one GitHub release.
 # Usage: scripts/release.sh [version]
-# RELEASE_DRY_RUN=1 builds the packages and prints notes without invoking gh.
+# Publishing runs only in GitHub Actions. RELEASE_DRY_RUN=1 builds the
+# packages and prints notes without invoking gh.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -13,6 +14,24 @@ case "${RELEASE_DRY_RUN:-0}" in
         exit 1
         ;;
 esac
+
+# A local run must not build or call gh. In Actions, the release target has
+# to be the commit that was checked out, never a branch name.
+if [ "${RELEASE_DRY_RUN:-0}" != 1 ]; then
+    if [ "${GITHUB_ACTIONS:-}" != true ]; then
+        echo "GitHub releases are published by GitHub Actions. Push a v<version> tag or run the Release workflow." >&2
+        exit 1
+    fi
+    publish_commit=${GITHUB_SHA:-}
+    case "$publish_commit" in
+        *[!0-9A-Fa-f]*) bad_sha=1 ;;
+        *) bad_sha=0 ;;
+    esac
+    if [ "$bad_sha" -eq 1 ] || [ "${#publish_commit}" -ne 40 ]; then
+        echo "GITHUB_SHA must be the 40-character commit that Actions checked out" >&2
+        exit 1
+    fi
+fi
 
 version=${1:-${TAILSCALE_VERSION:-}}
 if [ -z "$version" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
@@ -105,6 +124,7 @@ if gh release view "$tag" >/dev/null 2>&1; then
     gh release upload "$tag" "$@" --clobber
 else
     gh release create "$tag" "$@" \
+        --target "$publish_commit" \
         --title "Tailscale ${tailscale_version} for Synology SRM 1.3" \
         --notes "$notes"
 fi

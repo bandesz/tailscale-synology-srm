@@ -106,7 +106,7 @@ mise installs the two tools the build needs: Go (to cross-compile the CGI helper
 
 ## GitHub releases
 
-A push of a tag named like `v1.104.7` builds that Tailscale version for both RT2600ac (`ipq806x`) and WRX560 (`hawkeye`) and attaches both SPKs to a GitHub release of the same name:
+A push of a tag named like `v1.104.7` builds that Tailscale version for both RT2600ac (`ipq806x`) and WRX560 (`hawkeye`) and attaches both SPKs to a GitHub release of the same name. GitHub Actions creates that release and binds it to the commit the workflow checked out:
 
 ```sh
 git tag v1.104.7
@@ -115,18 +115,18 @@ git push origin v1.104.7
 
 You can also run the Release workflow by hand from the Actions tab and type a version. Leave the version empty to package whatever the latest stable Tailscale release is.
 
-From a checkout with the [GitHub CLI](https://cli.github.com/) already authenticated:
-
-```sh
-mise run release -- 1.104.7
-```
-
-If that release already exists, both SPKs are uploaded again, replacing
+If that release already exists, the workflow uploads both SPKs again, replacing
 assets with the same filenames. Existing release notes are not changed.
 
 The release task always builds both targets, independently of `SRM_ARCH`.
-Both packages use the same Tailscale version. To build and inspect the release
-without invoking GitHub CLI or publishing anything, set `RELEASE_DRY_RUN=1`.
+Both packages use the same Tailscale version. Publishing runs only in
+GitHub Actions. To build and inspect the release locally without publishing,
+set `RELEASE_DRY_RUN=1`:
+
+```sh
+RELEASE_DRY_RUN=1 mise run release -- 1.104.7
+```
+
 The build still downloads upstream packages as needed.
 
 ## How it runs on the router

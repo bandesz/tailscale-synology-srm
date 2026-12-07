@@ -277,6 +277,90 @@ case "$out" in
     *1.104.7*) fail "release notes still name the tested Tailscale version" ;;
 esac
 
+# Publishing runs only in Actions, and a new release is bound to the
+# commit Actions checked out. The stand-in build above is still the build.
+: >"$tmp/build-log"
+: >"$tmp/gh-called"
+if env -u GITHUB_ACTIONS -u GITHUB_SHA \
+    PATH="$tmp/bin:$PATH" \
+    BUILD_LOG="$tmp/build-log" \
+    GH_CALLED="$tmp/gh-called" \
+    RELEASE_DRY_RUN=0 \
+    sh "$tmp/scripts/release.sh" 9.9.9 \
+    >"$tmp/local-out" 2>"$tmp/local-err"
+then
+    fail "published outside GitHub Actions"
+fi
+if [ -s "$tmp/gh-called" ]; then
+    fail "local publish invoked gh"
+fi
+if [ -s "$tmp/build-log" ]; then
+    fail "local publish ran the build"
+fi
+if ! grep -F 'Push a v<version> tag or run the Release workflow.' "$tmp/local-err" >/dev/null; then
+    fail "local publish did not say to push a tag or run the Release workflow"
+fi
+
+: >"$tmp/build-log"
+: >"$tmp/gh-called"
+if PATH="$tmp/bin:$PATH" \
+    BUILD_LOG="$tmp/build-log" \
+    GH_CALLED="$tmp/gh-called" \
+    GITHUB_ACTIONS=true \
+    GITHUB_SHA=main \
+    RELEASE_DRY_RUN=0 \
+    sh "$tmp/scripts/release.sh" 9.9.9 \
+    >"$tmp/sha-out" 2>"$tmp/sha-err"
+then
+    fail "accepted GITHUB_SHA=main"
+fi
+if [ -s "$tmp/gh-called" ]; then
+    fail "branch-name GITHUB_SHA invoked gh"
+fi
+if [ -s "$tmp/build-log" ]; then
+    fail "branch-name GITHUB_SHA ran the build"
+fi
+if ! grep -F 'GITHUB_SHA must be the 40-character commit' "$tmp/sha-err" >/dev/null; then
+    fail "branch-name GITHUB_SHA did not explain the failure"
+fi
+
+actions_sha=0123456789abcdef0123456789abcdef01234567
+: >"$tmp/build-log"
+: >"$tmp/gh-args"
+cat >"$tmp/bin/gh" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"${GH_ARGS:?}"
+if [ "$1" = release ] && [ "$2" = view ]; then
+    exit 1
+fi
+exit 0
+EOF
+chmod +x "$tmp/bin/gh"
+if ! PATH="$tmp/bin:$PATH" \
+    BUILD_LOG="$tmp/build-log" \
+    GH_ARGS="$tmp/gh-args" \
+    GITHUB_ACTIONS=true \
+    GITHUB_SHA="$actions_sha" \
+    RELEASE_DRY_RUN=0 \
+    sh "$tmp/scripts/release.sh" 9.9.9 \
+    >"$tmp/pub-out" 2>"$tmp/pub-err"
+then
+    cat "$tmp/pub-err" >&2
+    fail "release create with a commit SHA failed"
+fi
+if ! grep -F 'release create v1.2.3' "$tmp/gh-args" >/dev/null; then
+    fail "release create did not use the tag from the first package name"
+fi
+if ! grep -F -- '--target' "$tmp/gh-args" >/dev/null; then
+    fail "release create omitted --target"
+fi
+if ! grep -F -- "--target ${actions_sha}" "$tmp/gh-args" >/dev/null; then
+    fail "release create did not target the Actions commit"
+fi
+if grep -F 'release upload' "$tmp/gh-args" >/dev/null; then
+    fail "new release took the upload path"
+fi
+
 install=$(sed -n '/^## Install$/,/^## /p' README.md)
 hawkeye_spk='tailscale-hawkeye-<version>-<syno>-srm1.3.spk'
 case "$install" in
